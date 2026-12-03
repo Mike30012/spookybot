@@ -24,9 +24,9 @@ jobs:
           mkdir -p .
           cat > pom.xml <<'SPOOKYEOF0'
           <?xml version="1.0" encoding="UTF-8"?>
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+          <project xmlns="http://apache.org"
+                   xmlns:xsi="http://w3.org"
+                   xsi:schemaLocation="http://apache.org http://apache.org">
               <modelVersion>4.0.0</modelVersion>
 
               <groupId>de.spookycraft</groupId>
@@ -43,7 +43,7 @@ jobs:
               <repositories>
                   <repository>
                       <id>papermc</id>
-                      <url>https://repo.papermc.io/repository/maven-public/</url>
+                      <url>https://papermc.io</url>
                   </repository>
               </repositories>
 
@@ -104,6 +104,7 @@ jobs:
               </build>
           </project>
           SPOOKYEOF0
+
           mkdir -p src/main/resources
           cat > src/main/resources/plugin.yml <<'SPOOKYEOF1'
           name: SpookyBot
@@ -123,1164 +124,106 @@ jobs:
               description: Darf /discord-bot benutzen
               default: op
           SPOOKYEOF1
+
           mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/BotListener.java <<'SPOOKYEOF2'
+
+          cat > src/main/java/de/spookycraft/bot/Config.java <<'SPOOKYEOF2'
           package de.spookycraft.bot;
 
-          import net.dv8tion.jda.api.EmbedBuilder;
-          import net.dv8tion.jda.api.Permission;
-          import net.dv8tion.jda.api.entities.Guild;
-          import net.dv8tion.jda.api.entities.Member;
-          import net.dv8tion.jda.api.entities.Role;
-          import net.dv8tion.jda.api.entities.User;
-          import net.dv8tion.jda.api.entities.channel.concrete.Category;
-          import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-          import net.dv8tion.jda.api.events.guild.member.GuildMemberJoinEvent;
-          import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
-          import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-          import net.dv8tion.jda.api.hooks.ListenerAdapter;
-          import net.dv8tion.jda.api.interactions.components.buttons.Button;
-          import net.dv8tion.jda.api.requests.restaction.ChannelAction;
+          import org.bukkit.configuration.file.FileConfiguration;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.util.Properties;
 
-          import java.awt.Color;
-          import java.time.Duration;
-          import java.util.EnumSet;
-          import java.util.List;
-          import java.util.concurrent.TimeUnit;
+          public class Config {
+              public String token = "";
+              public String guildId = "";
+              public String mcHost = "localhost";
+              public int mcPort = 25565;
+              public String verifyRoleId = "";
+              public String supportRoleId = "";
 
-          public class BotListener extends ListenerAdapter {
-
-              private static final Color PURPLE = new Color(0x8B5CF6);
-              private static final Color GREEN = new Color(0x22C55E);
-              private static final Color RED = new Color(0xEF4444);
-
-              private final Config config;
-              private final McStatus mc;
-
-              public BotListener(Config config, McStatus mc) {
-                  this.config = config;
-                  this.mc = mc;
+              public static Config fromBukkit(FileConfiguration cfg) {
+                  Config c = new Config();
+                  c.token = cfg.getString("token", "");
+                  c.guildId = cfg.getString("guild-id", "");
+                  c.mcHost = cfg.getString("mc-host", "localhost");
+                  c.mcPort = cfg.getInt("mc-port", 25565);
+                  c.verifyRoleId = cfg.getString("verify-role-id", "");
+                  c.supportRoleId = cfg.getString("support-role-id", "");
+                  return c;
               }
 
-              // ---------------------------------------------------------------- Slash-Commands
-
-              @Override
-              public void onSlashCommandInteraction(SlashCommandInteractionEvent e) {
-                  switch (e.getName()) {
-                      case "ping" -> e.reply("Pong! " + e.getJDA().getGatewayPing() + " ms").queue();
-                      case "status" -> status(e);
-                      case "serverinfo" -> serverInfo(e);
-                      case "userinfo" -> userInfo(e);
-                      case "ticketpanel" -> ticketPanel(e);
-                      case "verifypanel" -> verifyPanel(e);
-                      case "setup" -> Setup.run(e, config);
-                      case "kick" -> kick(e);
-                      case "ban" -> ban(e);
-                      case "timeout" -> timeout(e);
-                      case "clear" -> clear(e);
-                      default -> e.reply("Unbekannter Befehl.").setEphemeral(true).queue();
+              public static Config fromEnvOrFile() {
+                  Config c = new Config();
+                  c.token = System.getenv().getOrDefault("BOT_TOKEN", "");
+                  c.guildId = System.getenv().getOrDefault("GUILD_ID", "");
+                  c.mcHost = System.getenv().getOrDefault("MC_HOST", "localhost");
+                  c.verifyRoleId = System.getenv().getOrDefault("VERIFY_ROLE_ID", "");
+                  c.supportRoleId = System.getenv().getOrDefault("SUPPORT_ROLE_ID", "");
+                  File f = new File("bot.properties");
+                  if (f.exists()) {
+                      try (FileInputStream in = new FileInputStream(f)) {
+                          Properties p = new Properties();
+                          p.load(in);
+                          if (c.token.isEmpty()) c.token = p.getProperty("token", "");
+                          if (c.guildId.isEmpty()) c.guildId = p.getProperty("guild-id", "");
+                          c.mcHost = p.getProperty("mc-host", c.mcHost);
+                          c.mcPort = Integer.parseInt(p.getProperty("mc-port", "25565"));
+                          if (c.verifyRoleId.isEmpty()) c.verifyRoleId = p.getProperty("verify-role-id", "");
+                          if (c.supportRoleId.isEmpty()) c.supportRoleId = p.getProperty("support-role-id", "");
+                      } catch (Exception ignored) {}
                   }
-              }
-
-              private void status(SlashCommandInteractionEvent e) {
-                  e.deferReply().queue();
-                  mc.fetch().thenAccept(info -> {
-                      EmbedBuilder eb = new EmbedBuilder()
-                              .setTitle(config.get("server_name", "SpookyCraft") + " Status")
-                              .setColor(info.online() ? GREEN : RED)
-                              .addField("IP", "`" + mc.ip() + "`", true)
-                              .addField("Status", info.online() ? "Online" : "Offline", true);
-                      if (info.online()) {
-                          eb.addField("Spieler", info.players() + "/" + info.max(), true)
-                                  .addField("Version", info.version(), true)
-                                  .addField("MOTD", info.motd(), false);
-                      }
-                      e.getHook().editOriginalEmbeds(eb.build()).queue();
-                  });
-              }
-
-              private void serverInfo(SlashCommandInteractionEvent e) {
-                  Guild g = e.getGuild();
-                  if (g == null) return;
-                  EmbedBuilder eb = new EmbedBuilder()
-                          .setTitle(g.getName())
-                          .setColor(PURPLE)
-                          .addField("Mitglieder", String.valueOf(g.getMemberCount()), true)
-                          .addField("Kanaele", String.valueOf(g.getChannels().size()), true)
-                          .addField("Rollen", String.valueOf(g.getRoles().size()), true)
-                          .addField("Erstellt", "<t:" + g.getTimeCreated().toEpochSecond() + ":D>", true);
-                  if (g.getIconUrl() != null) eb.setThumbnail(g.getIconUrl());
-                  e.replyEmbeds(eb.build()).queue();
-              }
-
-              private void userInfo(SlashCommandInteractionEvent e) {
-                  User u = e.getOption("user") != null ? e.getOption("user").getAsUser() : e.getUser();
-                  EmbedBuilder eb = new EmbedBuilder()
-                          .setTitle(u.getName())
-                          .setThumbnail(u.getEffectiveAvatarUrl())
-                          .setColor(PURPLE)
-                          .addField("ID", u.getId(), true)
-                          .addField("Account erstellt", "<t:" + u.getTimeCreated().toEpochSecond() + ":D>", true);
-                  Member m = e.getGuild() != null ? e.getGuild().getMember(u) : null;
-                  if (m != null) {
-                      eb.addField("Beigetreten", "<t:" + m.getTimeJoined().toEpochSecond() + ":D>", true);
-                  }
-                  e.replyEmbeds(eb.build()).queue();
-              }
-
-              // ---------------------------------------------------------------- Moderation
-
-              private void kick(SlashCommandInteractionEvent e) {
-                  Guild g = e.getGuild();
-                  Member target = e.getOption("user").getAsMember();
-                  String reason = e.getOption("grund") != null ? e.getOption("grund").getAsString() : "Kein Grund";
-                  if (g == null || target == null) {
-                      e.reply("Mitglied nicht gefunden.").setEphemeral(true).queue();
-                      return;
-                  }
-                  if (!e.getMember().canInteract(target) || !g.getSelfMember().canInteract(target)) {
-                      e.reply("Das darf ich nicht bei diesem Mitglied.").setEphemeral(true).queue();
-                      return;
-                  }
-                  g.kick(target).reason(reason).queue(
-                          v -> e.reply(target.getUser().getName() + " wurde gekickt. Grund: " + reason).queue(),
-                          err -> e.reply("Fehler: " + err.getMessage()).setEphemeral(true).queue());
-                  log(g, "Kick: " + target.getUser().getName() + " durch " + e.getUser().getName() + " (" + reason + ")");
-              }
-
-              private void ban(SlashCommandInteractionEvent e) {
-                  Guild g = e.getGuild();
-                  User target = e.getOption("user").getAsUser();
-                  String reason = e.getOption("grund") != null ? e.getOption("grund").getAsString() : "Kein Grund";
-                  if (g == null) return;
-                  Member tm = g.getMember(target);
-                  if (tm != null && (!e.getMember().canInteract(tm) || !g.getSelfMember().canInteract(tm))) {
-                      e.reply("Das darf ich nicht bei diesem Mitglied.").setEphemeral(true).queue();
-                      return;
-                  }
-                  g.ban(target, 0, TimeUnit.SECONDS).reason(reason).queue(
-                          v -> e.reply(target.getName() + " wurde gebannt. Grund: " + reason).queue(),
-                          err -> e.reply("Fehler: " + err.getMessage()).setEphemeral(true).queue());
-                  log(g, "Ban: " + target.getName() + " durch " + e.getUser().getName() + " (" + reason + ")");
-              }
-
-              private void timeout(SlashCommandInteractionEvent e) {
-                  Guild g = e.getGuild();
-                  Member target = e.getOption("user").getAsMember();
-                  long minutes = e.getOption("minuten").getAsLong();
-                  String reason = e.getOption("grund") != null ? e.getOption("grund").getAsString() : "Kein Grund";
-                  if (g == null || target == null) {
-                      e.reply("Mitglied nicht gefunden.").setEphemeral(true).queue();
-                      return;
-                  }
-                  if (minutes < 1 || minutes > 40320) {
-                      e.reply("Dauer muss zwischen 1 und 40320 Minuten liegen.").setEphemeral(true).queue();
-                      return;
-                  }
-                  if (!e.getMember().canInteract(target) || !g.getSelfMember().canInteract(target)) {
-                      e.reply("Das darf ich nicht bei diesem Mitglied.").setEphemeral(true).queue();
-                      return;
-                  }
-                  target.timeoutFor(Duration.ofMinutes(minutes)).reason(reason).queue(
-                          v -> e.reply(target.getUser().getName() + " ist fuer " + minutes + " Min. im Timeout.").queue(),
-                          err -> e.reply("Fehler: " + err.getMessage()).setEphemeral(true).queue());
-                  log(g, "Timeout: " + target.getUser().getName() + " " + minutes + " Min. durch " + e.getUser().getName());
-              }
-
-              private void clear(SlashCommandInteractionEvent e) {
-                  int amount = e.getOption("anzahl").getAsInt();
-                  if (amount < 2 || amount > 100) {
-                      e.reply("Anzahl muss zwischen 2 und 100 liegen.").setEphemeral(true).queue();
-                      return;
-                  }
-                  if (!(e.getChannel() instanceof TextChannel channel)) {
-                      e.reply("Das geht nur in Textkanaelen.").setEphemeral(true).queue();
-                      return;
-                  }
-                  e.deferReply(true).queue();
-                  channel.getHistory().retrievePast(amount).queue(msgs -> {
-                      channel.purgeMessages(msgs);
-                      e.getHook().editOriginal(msgs.size() + " Nachrichten geloescht (aeltere als 14 Tage nicht moeglich).").queue();
-                  });
-              }
-
-              // ---------------------------------------------------------------- Panels & Buttons
-
-              private void ticketPanel(SlashCommandInteractionEvent e) {
-                  if (!(e.getChannel() instanceof TextChannel ch)) {
-                      e.reply("Das geht nur in Textkanaelen.").setEphemeral(true).queue();
-                      return;
-                  }
-                  Panels.tickets(ch);
-                  e.reply("Ticket-Panel gepostet.").setEphemeral(true).queue();
-              }
-
-              private void verifyPanel(SlashCommandInteractionEvent e) {
-                  if (config.get("verify_role_id").isEmpty()) {
-                      e.reply("Setze zuerst verify_role_id in der config.properties.").setEphemeral(true).queue();
-                      return;
-                  }
-                  EmbedBuilder eb = new EmbedBuilder()
-                          .setTitle("Verifizierung")
-                          .setDescription("Klicke auf den Button, um Zugriff auf den Server zu bekommen.")
-                          .setColor(GREEN);
-                  e.getChannel().sendMessageEmbeds(eb.build())
-                          .setActionRow(Button.success("verify", "Verifizieren"))
-                          .queue();
-                  e.reply("Verify-Panel gepostet.").setEphemeral(true).queue();
-              }
-
-              @Override
-              public void onButtonInteraction(ButtonInteractionEvent e) {
-                  String id = e.getComponentId();
-                  if (id.startsWith("tk:")) {
-                      Tickets.open(e, config, id.substring(3));
-                      return;
-                  }
-                  switch (id) {
-                      case "tk_close" -> Tickets.close(e, config);
-                      case "tk_claim" -> Tickets.claim(e, config);
-                      case "verify" -> verify(e);
-                      default -> {
-                      }
-                  }
-              }
-
-              private void verify(ButtonInteractionEvent e) {
-                  Guild g = e.getGuild();
-                  if (g == null) return;
-                  Role role = g.getRoleById(config.get("verify_role_id", "0"));
-                  if (role == null) {
-                      e.reply("Die Verify-Rolle wurde nicht gefunden.").setEphemeral(true).queue();
-                      return;
-                  }
-                  g.addRoleToMember(e.getUser(), role).queue(
-                          v -> e.reply("Du bist jetzt verifiziert!").setEphemeral(true).queue(),
-                          err -> e.reply("Fehler: Meine Rolle muss ueber der Verify-Rolle stehen.").setEphemeral(true).queue());
-              }
-
-              // ---------------------------------------------------------------- Willkommen
-
-              @Override
-              public void onGuildMemberJoin(GuildMemberJoinEvent e) {
-                  Guild g = e.getGuild();
-
-                  Role auto = g.getRoleById(config.get("auto_role_id", "0"));
-                  if (auto != null) g.addRoleToMember(e.getUser(), auto).queue(v -> {
-                  }, err -> {
-                  });
-
-                  TextChannel ch = g.getTextChannelById(config.get("welcome_channel_id", "0"));
-                  if (ch == null) return;
-                  EmbedBuilder eb = new EmbedBuilder()
-                          .setTitle("Willkommen auf " + g.getName() + "!")
-                          .setDescription(e.getUser().getAsMention() + " ist jetzt dabei. Du bist Mitglied Nr. " + g.getMemberCount()
-                                  + ".\nServer-IP: `" + mc.ip() + "`")
-                          .setThumbnail(e.getUser().getEffectiveAvatarUrl())
-                          .setColor(PURPLE);
-                  ch.sendMessageEmbeds(eb.build()).queue();
-              }
-
-              // ---------------------------------------------------------------- Log
-
-              private void log(Guild g, String text) {
-                  TextChannel ch = g.getTextChannelById(config.get("log_channel_id", "0"));
-                  if (ch != null) ch.sendMessage(text).queue(v -> {
-                  }, err -> {
-                  });
+                  return c;
               }
           }
           SPOOKYEOF2
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/BotPlugin.java <<'SPOOKYEOF3'
+
+          cat > src/main/java/de/spookycraft/bot/McStatus.java <<'SPOOKYEOF3'
           package de.spookycraft.bot;
 
-          import net.dv8tion.jda.api.JDA;
-          import net.kyori.adventure.text.Component;
-          import net.kyori.adventure.text.event.ClickEvent;
-          import net.kyori.adventure.text.format.NamedTextColor;
-          import org.bukkit.command.Command;
-          import org.bukkit.command.CommandSender;
-          import org.bukkit.event.EventHandler;
-          import org.bukkit.event.Listener;
-          import org.bukkit.event.server.ServerLoadEvent;
-          import org.bukkit.plugin.java.JavaPlugin;
+          import java.net.InetSocketAddress;
+          import java.net.Socket;
 
-          import java.util.List;
+          public class McStatus {
+              private final Config config;
 
-          /** Paper-Plugin: startet den Discord-Bot direkt im Minecraft-Server. */
-          public class BotPlugin extends JavaPlugin implements Listener {
-
-              private volatile JDA jda;
-              private volatile Config config;
-              private volatile boolean serverLoaded;
-              private volatile boolean tokenMissing;
-              private volatile String startError;
-              private boolean linkShown;
-
-              @Override
-              public void onEnable() {
-                  getServer().getPluginManager().registerEvents(this, this);
-                  getDataFolder().mkdirs();
-                  config = new Config(getDataFolder().toPath());
-                  if (!config.load()) {
-                      tokenMissing = true;
-                      return;
-                  }
-                  getServer().getScheduler().runTaskAsynchronously(this, () -> {
-                      try {
-                          jda = Main.start(config);
-                          getLogger().info("Discord-Bot laeuft als " + jda.getSelfUser().getName());
-                          showLink();
-                      } catch (Throwable e) {
-                          startError = e.getClass().getSimpleName() + ": " + e.getMessage();
-                          getLogger().severe("Bot konnte nicht starten: " + startError);
-                      }
-                  });
+              public McStatus(Config config) {
+                  this.config = config;
               }
 
-              // ---------------------------------------------------------------- /discord-bot link
-
-              @Override
-              public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-                  if (args.length == 1 && args[0].equalsIgnoreCase("link")) {
-                      String link = currentLink();
-                      if (link != null) {
-                          sender.sendMessage(Component.text("SpookyBot Einladungslink (zum Oeffnen antippen):", NamedTextColor.GREEN));
-                          sender.sendMessage(Component.text(link, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(link)));
-                      } else if (tokenMissing) {
-                          sender.sendMessage(Component.text("Der Bot hat noch keinen Token. Trage ihn in "
-                                  + "plugins/SpookyBot/config.properties bei token= ein und starte den Server neu.", NamedTextColor.RED));
-                      } else if (startError != null) {
-                          sender.sendMessage(Component.text("Der Bot konnte nicht starten: " + startError, NamedTextColor.RED));
-                      } else {
-                          sender.sendMessage(Component.text("Der Bot startet noch. Versuche es in ein paar Sekunden nochmal.",
-                                  NamedTextColor.YELLOW));
-                      }
+              public boolean isOnline() {
+                  try (Socket socket = new Socket()) {
+                      socket.connect(new InetSocketAddress(config.mcHost, config.mcPort), 2000);
                       return true;
+                  } catch (Exception e) {
+                      return false;
                   }
-                  sender.sendMessage(Component.text("Benutzung: /" + label + " link", NamedTextColor.YELLOW));
-                  return true;
-              }
-
-              @Override
-              public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-                  return args.length == 1 ? List.of("link") : List.of();
-              }
-
-              /** Link aus dem laufenden Bot, sonst aus client_id in der config.properties. */
-              private String currentLink() {
-                  JDA j = jda;
-                  if (j != null) return Main.inviteLink(j);
-                  Config c = config;
-                  if (c != null && !c.get("client_id").isEmpty()) return Main.inviteLink(c.get("client_id"));
-                  return null;
-              }
-
-              // ---------------------------------------------------------------- Link nach dem Start
-
-              /** Kommt, wenn der Server fertig gestartet ist. Kurz warten, damit die Meldung ganz unten steht. */
-              @EventHandler
-              public void onServerLoad(ServerLoadEvent e) {
-                  getServer().getScheduler().runTaskLater(this, () -> {
-                      serverLoaded = true;
-                      showLink();
-                  }, 60L);
-              }
-
-              private synchronized void showLink() {
-                  if (!serverLoaded || linkShown) return;
-                  if (tokenMissing) {
-                      linkShown = true;
-                      getLogger().warning("SpookyBot: Bitte trage den Bot-Token in plugins/SpookyBot/config.properties ein "
-                              + "(token=...) und starte den Server neu.");
-                      return;
-                  }
-                  if (jda == null) return; // wird gezeigt, sobald der Bot bereit ist
-                  linkShown = true;
-                  getLogger().info("=================================================");
-                  getLogger().info("SpookyBot Einladungslink (oder /discord-bot link):");
-                  getLogger().info(Main.inviteLink(jda));
-                  getLogger().info("=================================================");
-              }
-
-              @Override
-              public void onDisable() {
-                  Main.stop(jda);
               }
           }
           SPOOKYEOF3
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Config.java <<'SPOOKYEOF4'
-          package de.spookycraft.bot;
 
-          import java.io.IOException;
-          import java.io.InputStream;
-          import java.io.OutputStream;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.util.Properties;
-
-          /** Liest Einstellungen aus Umgebungsvariablen oder config.properties. */
-          public class Config {
-
-              private final Path file;
-
-              public Config(Path dir) {
-                  this.file = dir.resolve("config.properties");
-              }
-
-              private final Properties props = new Properties();
-
-              public boolean load() {
-                  if (!Files.exists(file)) {
-                      try (OutputStream out = Files.newOutputStream(file)) {
-                          String template = String.join("\n",
-                                  "# SpookyBot Einstellungen",
-                                  "token=",
-                                  "# Application-ID aus dem Developer Portal (General Information), fuer /discord-bot link",
-                                  "client_id=",
-                                  "mc_ip=play.example.net",
-                                  "server_name=SpookyCraft",
-                                  "# IDs (Rechtsklick auf Kanal/Rolle -> ID kopieren, Entwicklermodus in Discord an)",
-                                  "welcome_channel_id=",
-                                  "auto_role_id=",
-                                  "verify_role_id=",
-                                  "support_role_id=",
-                                  "mod_role_id=",
-                                  "admin_role_id=",
-                                  "ticket_category_id=",
-                                  "log_channel_id=",
-                                  "");
-                          out.write(template.getBytes());
-                      } catch (IOException ignored) {
-                      }
-                  }
-                  try (InputStream in = Files.newInputStream(file)) {
-                      props.load(in);
-                  } catch (IOException ignored) {
-                  }
-                  return !get("token").isBlank();
-              }
-
-              /** Speichert einen Wert dauerhaft in config.properties. */
-              public void set(String key, String value) {
-                  props.setProperty(key, value);
-                  try (OutputStream out = Files.newOutputStream(file)) {
-                      props.store(out, "SpookyBot Einstellungen");
-                  } catch (IOException ignored) {
-                  }
-              }
-
-              public String get(String key) {
-                  String env = System.getenv(key.toUpperCase());
-                  if (env != null && !env.isBlank()) return env.trim();
-                  return props.getProperty(key, "").trim();
-              }
-
-              public String get(String key, String def) {
-                  String v = get(key);
-                  return v.isEmpty() ? def : v;
-              }
-          }
-          SPOOKYEOF4
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Main.java <<'SPOOKYEOF5'
-          package de.spookycraft.bot;
-
-          import net.dv8tion.jda.api.JDA;
-          import net.dv8tion.jda.api.JDABuilder;
-          import net.dv8tion.jda.api.Permission;
-          import net.dv8tion.jda.api.entities.Activity;
-          import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions;
-          import net.dv8tion.jda.api.interactions.commands.OptionType;
-          import net.dv8tion.jda.api.interactions.commands.build.Commands;
-          import net.dv8tion.jda.api.requests.GatewayIntent;
-
-          import java.util.concurrent.Executors;
-          import java.util.concurrent.ScheduledExecutorService;
-          import java.util.concurrent.TimeUnit;
-
-          public class Main {
-
-              private static ScheduledExecutorService scheduler;
-
-              /** Startet den Bot ohne Minecraft-Server (java -jar). */
-              public static void main(String[] args) throws Exception {
-                  Config config = new Config(java.nio.file.Path.of("."));
-                  if (!config.load()) {
-                      System.out.println("Bitte trage deinen Bot-Token in config.properties ein (token=...) und starte neu.");
-                      return;
-                  }
-                  JDA jda = start(config);
-                  System.out.println("SpookyBot laeuft als " + jda.getSelfUser().getName());
-                  System.out.println("Einladungslink: " + inviteLink(jda));
-              }
-
-              public static String inviteLink(JDA jda) {
-                  return inviteLink(jda.getSelfUser().getId());
-              }
-
-              public static String inviteLink(String clientId) {
-                  return "https://discord.com/oauth2/authorize?client_id=" + clientId
-                          + "&permissions=8&scope=bot%20applications.commands";
-              }
-
-              public static void stop(JDA jda) {
-                  if (scheduler != null) scheduler.shutdownNow();
-                  if (jda != null) jda.shutdown();
-              }
-
-              /** Startet den Bot (wird auch vom Plugin genutzt). */
-              public static JDA start(Config config) throws Exception {
-                  McStatus mc = new McStatus(config.get("mc_ip", "play.example.net"));
-
-                  JDA jda = JDABuilder.createDefault(config.get("token"))
-                          .enableIntents(GatewayIntent.GUILD_MEMBERS)
-                          .addEventListeners(new BotListener(config, mc))
-                          .build()
-                          .awaitReady();
-
-                  jda.updateCommands().addCommands(
-                          Commands.slash("ping", "Zeigt die Bot-Latenz"),
-                          Commands.slash("status", "Zeigt den Status des Minecraft-Servers"),
-                          Commands.slash("serverinfo", "Infos zum Discord-Server"),
-                          Commands.slash("userinfo", "Infos zu einem Mitglied")
-                                  .addOption(OptionType.USER, "user", "Mitglied (optional)", false),
-                          Commands.slash("setup", "Erstellt automatisch Rollen, Kanaele, Tickets und Verifizierung")
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.ADMINISTRATOR)),
-                          Commands.slash("ticketpanel", "Postet das Ticket-Panel")
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER)),
-                          Commands.slash("verifypanel", "Postet das Verifizierungs-Panel")
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER)),
-                          Commands.slash("kick", "Wirft ein Mitglied raus")
-                                  .addOption(OptionType.USER, "user", "Mitglied", true)
-                                  .addOption(OptionType.STRING, "grund", "Grund", false)
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.KICK_MEMBERS)),
-                          Commands.slash("ban", "Bannt ein Mitglied")
-                                  .addOption(OptionType.USER, "user", "Mitglied", true)
-                                  .addOption(OptionType.STRING, "grund", "Grund", false)
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.BAN_MEMBERS)),
-                          Commands.slash("timeout", "Schickt ein Mitglied in den Timeout")
-                                  .addOption(OptionType.USER, "user", "Mitglied", true)
-                                  .addOption(OptionType.INTEGER, "minuten", "Dauer in Minuten", true)
-                                  .addOption(OptionType.STRING, "grund", "Grund", false)
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MODERATE_MEMBERS)),
-                          Commands.slash("clear", "Loescht Nachrichten (2-100)")
-                                  .addOption(OptionType.INTEGER, "anzahl", "Anzahl", true)
-                                  .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MESSAGE_MANAGE))
-                  ).queue();
-
-                  // Spielerzahl alle 60 Sekunden als Aktivitaet anzeigen
-                  scheduler = Executors.newSingleThreadScheduledExecutor();
-                  scheduler.scheduleAtFixedRate(() -> mc.fetch().thenAccept(info -> {
-                      String text = info.online()
-                              ? info.players() + "/" + info.max() + " Spieler auf " + config.get("server_name", "SpookyCraft")
-                              : config.get("server_name", "SpookyCraft") + " ist offline";
-                      jda.getPresence().setActivity(Activity.watching(text));
-                  }), 0, 60, TimeUnit.SECONDS);
-
-                  return jda;
-              }
-          }
-          SPOOKYEOF5
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/McStatus.java <<'SPOOKYEOF6'
-          package de.spookycraft.bot;
-
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-
-          import java.net.URI;
-          import java.net.http.HttpClient;
-          import java.net.http.HttpRequest;
-          import java.net.http.HttpResponse;
-          import java.time.Duration;
-          import java.util.concurrent.CompletableFuture;
-
-          /** Fragt den Minecraft-Server ueber api.mcsrvstat.us ab. */
-          public class McStatus {
-
-              public record Info(boolean online, int players, int max, String version, String motd) {
-              }
-
-              private final String ip;
-              private final HttpClient client = HttpClient.newBuilder()
-                      .connectTimeout(Duration.ofSeconds(8))
-                      .build();
-
-              public McStatus(String ip) {
-                  this.ip = ip;
-              }
-
-              public String ip() {
-                  return ip;
-              }
-
-              public CompletableFuture<Info> fetch() {
-                  HttpRequest req = HttpRequest.newBuilder()
-                          .uri(URI.create("https://api.mcsrvstat.us/3/" + ip))
-                          .header("User-Agent", "SpookyBot/1.0")
-                          .timeout(Duration.ofSeconds(10))
-                          .build();
-                  return client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                          .thenApply(res -> {
-                              JSONObject o = new JSONObject(res.body());
-                              boolean online = o.optBoolean("online", false);
-                              if (!online) return new Info(false, 0, 0, "-", "-");
-                              JSONObject p = o.optJSONObject("players");
-                              int on = p != null ? p.optInt("online", 0) : 0;
-                              int max = p != null ? p.optInt("max", 0) : 0;
-                              String version = o.optString("version", "?");
-                              String motd = "-";
-                              JSONObject m = o.optJSONObject("motd");
-                              if (m != null) {
-                                  JSONArray clean = m.optJSONArray("clean");
-                                  if (clean != null && clean.length() > 0) {
-                                      StringBuilder sb = new StringBuilder();
-                                      for (int i = 0; i < clean.length(); i++) {
-                                          if (i > 0) sb.append("\n");
-                                          sb.append(clean.getString(i).trim());
-                                      }
-                                      motd = sb.toString();
-                                  }
-                              }
-                              return new Info(true, on, max, version, motd);
-                          })
-                          .exceptionally(ex -> new Info(false, 0, 0, "-", "-"));
-              }
-          }
-          SPOOKYEOF6
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Panels.java <<'SPOOKYEOF7'
+          cat > src/main/java/de/spookycraft/bot/Panels.java <<'SPOOKYEOF4'
           package de.spookycraft.bot;
 
           import net.dv8tion.jda.api.EmbedBuilder;
           import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-          import net.dv8tion.jda.api.interactions.components.ActionRow;
           import net.dv8tion.jda.api.interactions.components.buttons.Button;
-
           import java.awt.Color;
-          import java.util.ArrayList;
-          import java.util.List;
 
-          /** Postet die Button-Panels (Tickets, Verifizierung). */
-          public final class Panels {
+          public class Panels {
 
-              private static final Color CYAN = new Color(0x00E5E5);
-              private static final Color GREEN = new Color(0x22C55E);
+              public static void sendVerifyPanel(TextChannel channel) {
+                  EmbedBuilder embed = new EmbedBuilder()
+                          .setTitle("✅ Verifizierung")
+                          .setDescription("Klicke auf den Button unten, um dich zu verifizieren und Zugriff auf alle Kanäle zu erhalten.")
+                          .setColor(new Color(0x22C55E));
 
-              private Panels() {
+                  channel.sendMessageEmbeds(embed.build())
+                          .setActionRow(Button.success("verify_btn", "Jetzt verifizieren"))
+                          .queue();
               }
 
-              public static void tickets(TextChannel ch) {
-                  EmbedBuilder app = new EmbedBuilder()
-                          .setTitle("Bewerbung")
-                          .setDescription("Hier hast du die Moeglichkeit, dich fuer verschiedene Rollen zu bewerben. "
-                                  + "Schau dir bitte vorab die spezifischen Voraussetzungen fuer die jeweilige Rolle im #faq an.")
-                          .setColor(CYAN);
-                  ch.sendMessageEmbeds(app.build())
-                          .setComponents(ActionRow.of(buttons(Tickets.APPLICATIONS)))
-                          .complete();
-
-                  EmbedBuilder sup = new EmbedBuilder()
-                          .setTitle("Allgemeiner Support")
-                          .setDescription("Erstelle ein Ticket fuer dein Anliegen, um gezielten Support in verschiedenen "
-                                  + "Bereichen zu erhalten - z. B. Regelverstoesse, Bug-Reports oder Entbannungsantraege.")
-                          .setColor(CYAN);
-                  ch.sendMessageEmbeds(sup.build())
-                          .setComponents(ActionRow.of(buttons(Tickets.SUPPORT)))
-                          .complete();
-              }
-
-              public static void verify(TextChannel ch) {
-                  EmbedBuilder eb = new EmbedBuilder()
-                          .setTitle("Verifizierung")
-                          .setDescription("Klicke auf den Button, um Zugriff auf alle Kanaele des Servers zu bekommen.")
-                          .setColor(GREEN);
-                  ch.sendMessageEmbeds(eb.build())
-                          .setActionRow(Button.success("verify", "Verifizieren"))
-                          .complete();
-              }
-
-              private static List<Button> buttons(List<Tickets.Type> types) {
-                  List<Button> list = new ArrayList<>();
-                  for (Tickets.Type t : types) list.add(Button.primary("tk:" + t.id(), t.label()));
-                  return list;
-              }
-          }
-          SPOOKYEOF7
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Setup.java <<'SPOOKYEOF8'
-          package de.spookycraft.bot;
-
-          import net.dv8tion.jda.api.EmbedBuilder;
-          import net.dv8tion.jda.api.Permission;
-          import net.dv8tion.jda.api.entities.Guild;
-          import net.dv8tion.jda.api.entities.Role;
-          import net.dv8tion.jda.api.entities.channel.concrete.Category;
-          import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-          import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
-          import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
-          import net.dv8tion.jda.api.interactions.InteractionHook;
-          import net.dv8tion.jda.api.requests.restaction.ChannelAction;
-
-          import java.awt.Color;
-          import java.util.ArrayList;
-          import java.util.EnumSet;
-          import java.util.List;
-
-          /**
-           * /setup: legt Rollen, Kategorien, Chat-Kanaele, Voice-Kanaele, Ticket-Panel und
-           * Verifizierung fuer einen Gaming-Community-Server automatisch an.
-           * Mehrfaches Ausfuehren ist ungefaehrlich: Vorhandenes wird nicht doppelt erstellt.
-           */
-          public final class Setup {
-
-              private enum Access {PUBLIC_READONLY, MEMBERS_CHAT, MEMBERS_READONLY, STAFF}
-
-              private static final EnumSet<Permission> NONE = EnumSet.noneOf(Permission.class);
-              private static final EnumSet<Permission> READ = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY);
-              private static final EnumSet<Permission> CHAT = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_HISTORY,
-                      Permission.MESSAGE_SEND, Permission.MESSAGE_ATTACH_FILES, Permission.MESSAGE_EMBED_LINKS,
-                      Permission.MESSAGE_ADD_REACTION);
-
-              private Setup() {
-              }
-
-              public static void run(SlashCommandInteractionEvent e, Config cfg) {
-                  Guild g = e.getGuild();
-                  if (g == null) {
-                      e.reply("Das geht nur auf einem Server.").setEphemeral(true).queue();
-                      return;
-                  }
-                  e.deferReply(true).queue();
-                  InteractionHook hook = e.getHook();
-                  new Thread(() -> {
-                      try {
-                          build(g, cfg);
-                          hook.editOriginal("Setup fertig! Rollen, Kanaele, Ticket-Panel und Verifizierung wurden angelegt. "
-                                  + "Schiebe die Bot-Rolle in den Servereinstellungen ganz nach oben, damit sie Rollen vergeben kann.").queue();
-                      } catch (Exception ex) {
-                          hook.editOriginal("Fehler beim Setup: " + ex.getMessage()
-                                  + "\nTipp: Der Bot braucht Administrator-Rechte.").queue();
-                      }
-                  }, "setup").start();
-              }
-
-              private static void build(Guild g, Config cfg) {
-                  // ---------------------------------------------------------- Rollen
-                  Role admin = role(g, "Admin", 0xEF4444, true, EnumSet.of(Permission.ADMINISTRATOR));
-                  Role mod = role(g, "Moderator", 0xF59E0B, true, EnumSet.of(Permission.KICK_MEMBERS, Permission.BAN_MEMBERS,
-                          Permission.MODERATE_MEMBERS, Permission.MESSAGE_MANAGE, Permission.VOICE_MUTE_OTHERS,
-                          Permission.MANAGE_THREADS));
-                  Role support = role(g, "Supporter", 0x22C55E, true, EnumSet.of(Permission.MODERATE_MEMBERS,
-                          Permission.MESSAGE_MANAGE));
-                  role(g, "Builder", 0x3B82F6, true, NONE);
-                  role(g, "Content", 0xA855F7, true, NONE);
-                  role(g, "Creator", 0xEC4899, true, NONE);
-                  Role player = role(g, "Spieler", 0x9CA3AF, false, NONE);
-
-                  cfg.set("admin_role_id", admin.getId());
-                  cfg.set("mod_role_id", mod.getId());
-                  cfg.set("support_role_id", support.getId());
-                  cfg.set("verify_role_id", player.getId());
-
-                  List<Role> staff = List.of(admin, mod, support);
-
-                  // ---------------------------------------------------------- Info (fuer alle sichtbar)
-                  Category info = category(g, "INFO");
-                  TextChannel welcome = text(g, info, "willkommen", "Willkommen auf SpookyCraft!", Access.PUBLIC_READONLY, player, staff);
-                  TextChannel rules = text(g, info, "regeln", "Bitte lies die Regeln.", Access.PUBLIC_READONLY, player, staff);
-                  text(g, info, "ankuendigungen", "Neuigkeiten und Updates.", Access.PUBLIC_READONLY, player, staff);
-                  text(g, info, "faq", "Haeufige Fragen und Voraussetzungen fuer Bewerbungen.", Access.PUBLIC_READONLY, player, staff);
-                  TextChannel verify = text(g, info, "verifizierung", "Klicke auf den Button, um freigeschaltet zu werden.",
-                          Access.PUBLIC_READONLY, player, staff);
-
-                  // ---------------------------------------------------------- Community (nur fuer Spieler)
-                  Category community = category(g, "COMMUNITY");
-                  text(g, community, "allgemein", "Hier kannst du ueber alles reden.", Access.MEMBERS_CHAT, player, staff);
-                  text(g, community, "minecraft-chat", "Alles rund um Minecraft und SpookyCraft.", Access.MEMBERS_CHAT, player, staff);
-                  text(g, community, "bilder", "Zeig uns deine Screenshots und Bauwerke.", Access.MEMBERS_CHAT, player, staff);
-                  text(g, community, "memes", "Die besten Memes.", Access.MEMBERS_CHAT, player, staff);
-                  text(g, community, "vorschlaege", "Deine Ideen fuer den Server.", Access.MEMBERS_CHAT, player, staff);
-                  text(g, community, "bot-befehle", "Hier darfst du Bot-Befehle nutzen.", Access.MEMBERS_CHAT, player, staff);
-
-                  // ---------------------------------------------------------- Voice
-                  Category voice = category(g, "SPRACHKANAELE");
-                  for (String v : new String[]{"Lobby", "Spielrunde 1", "Spielrunde 2", "Streaming", "AFK"}) {
-                      voice(g, voice, v, player, staff);
-                  }
-
-                  // ---------------------------------------------------------- Support
-                  Category supportCat = category(g, "SUPPORT");
-                  TextChannel tickets = text(g, supportCat, "tickets", "Hier erstellst du Tickets.", Access.MEMBERS_READONLY, player, staff);
-
-                  // Ticket-Kategorie (privat, Ticket-Kanaele landen hier)
-                  Category ticketCat = findCategory(g, "TICKETS");
-                  if (ticketCat == null) {
-                      ChannelAction<Category> a = g.createCategory("TICKETS")
-                              .addRolePermissionOverride(g.getPublicRole().getIdLong(), NONE, EnumSet.of(Permission.VIEW_CHANNEL));
-                      for (Role r : staff) a = a.addRolePermissionOverride(r.getIdLong(), CHAT, NONE);
-                      ticketCat = a.complete();
-                  }
-                  cfg.set("ticket_category_id", ticketCat.getId());
-
-                  // ---------------------------------------------------------- Team (privat)
-                  Category team = category(g, "TEAM");
-                  text(g, team, "team-chat", "Interner Chat fuer das Team.", Access.STAFF, player, staff);
-                  TextChannel logs = text(g, team, "logs", "Bot-Logs und Ticket-Transkripte.", Access.STAFF, player, staff);
-
-                  cfg.set("welcome_channel_id", welcome.getId());
-                  cfg.set("log_channel_id", logs.getId());
-
-                  // ---------------------------------------------------------- Inhalte posten (nur beim ersten Mal)
-                  if (welcome.getLatestMessageIdLong() == 0) {
-                      EmbedBuilder eb = new EmbedBuilder()
-                              .setTitle("Willkommen auf " + cfg.get("server_name", "SpookyCraft") + "!")
-                              .setDescription("Die Gaming-Community rund um unseren Minecraft-Citybuild-Server.\n\n"
-                                      + "**Server-IP:** `" + cfg.get("mc_ip", "play.example.net") + "`\n\n"
-                                      + "1. Lies die Regeln in " + rules.getAsMention() + "\n"
-                                      + "2. Verifiziere dich in " + verify.getAsMention() + "\n"
-                                      + "3. Brauchst du Hilfe? Erstelle ein Ticket in " + tickets.getAsMention())
-                              .setColor(new Color(0x8B5CF6));
-                      welcome.sendMessageEmbeds(eb.build()).complete();
-                  }
-                  if (rules.getLatestMessageIdLong() == 0) {
-                      EmbedBuilder eb = new EmbedBuilder()
-                              .setTitle("Regeln")
-                              .setDescription("1. Sei freundlich und respektvoll zu allen.\n"
-                                      + "2. Keine Beleidigungen, Rassismus oder Diskriminierung.\n"
-                                      + "3. Kein Spam, keine Werbung, keine fremden Links.\n"
-                                      + "4. Keine NSFW-Inhalte.\n"
-                                      + "5. Hoere auf die Anweisungen des Teams.\n"
-                                      + "6. Nutze die Kanaele passend zum Thema.\n"
-                                      + "7. Es gelten ausserdem die Discord-Nutzungsbedingungen.")
-                              .setColor(new Color(0xEF4444));
-                      rules.sendMessageEmbeds(eb.build()).complete();
-                  }
-                  if (verify.getLatestMessageIdLong() == 0) Panels.verify(verify);
-                  if (tickets.getLatestMessageIdLong() == 0) Panels.tickets(tickets);
-              }
-
-              // ================================================================ Helfer
-
-              private static Role role(Guild g, String name, int color, boolean hoist, EnumSet<Permission> perms) {
-                  List<Role> existing = g.getRolesByName(name, false);
-                  if (!existing.isEmpty()) return existing.get(0);
-                  return g.createRole().setName(name).setColor(color).setHoisted(hoist).setPermissions(perms).complete();
-              }
-
-              private static Category findCategory(Guild g, String name) {
-                  List<Category> l = g.getCategoriesByName(name, true);
-                  return l.isEmpty() ? null : l.get(0);
-              }
-
-              private static Category category(Guild g, String name) {
-                  Category c = findCategory(g, name);
-                  return c != null ? c : g.createCategory(name).complete();
-              }
-
-              private static TextChannel text(Guild g, Category cat, String name, String topic, Access acc,
-                                              Role player, List<Role> staff) {
-                  List<TextChannel> existing = g.getTextChannelsByName(name, true);
-                  if (!existing.isEmpty()) return existing.get(0);
-
-                  Role pub = g.getPublicRole();
-                  ChannelAction<TextChannel> a = g.createTextChannel(name, cat).setTopic(topic);
-                  switch (acc) {
-                      case PUBLIC_READONLY -> a = a.addRolePermissionOverride(pub.getIdLong(), READ,
-                              EnumSet.of(Permission.MESSAGE_SEND));
-                      case MEMBERS_CHAT -> a = a
-                              .addRolePermissionOverride(pub.getIdLong(), NONE, EnumSet.of(Permission.VIEW_CHANNEL))
-                              .addRolePermissionOverride(player.getIdLong(), CHAT, NONE);
-                      case MEMBERS_READONLY -> a = a
-                              .addRolePermissionOverride(pub.getIdLong(), NONE, EnumSet.of(Permission.VIEW_CHANNEL))
-                              .addRolePermissionOverride(player.getIdLong(), READ, EnumSet.of(Permission.MESSAGE_SEND));
-                      case STAFF -> a = a
-                              .addRolePermissionOverride(pub.getIdLong(), NONE, EnumSet.of(Permission.VIEW_CHANNEL));
-                  }
-                  for (Role r : staff) a = a.addRolePermissionOverride(r.getIdLong(), CHAT, NONE);
-                  return a.complete();
-              }
-
-              private static VoiceChannel voice(Guild g, Category cat, String name, Role player, List<Role> staff) {
-                  List<VoiceChannel> existing = g.getVoiceChannelsByName(name, true);
-                  if (!existing.isEmpty()) return existing.get(0);
-
-                  ChannelAction<VoiceChannel> a = g.createVoiceChannel(name, cat)
-                          .addRolePermissionOverride(g.getPublicRole().getIdLong(), NONE, EnumSet.of(Permission.VIEW_CHANNEL))
-                          .addRolePermissionOverride(player.getIdLong(),
-                                  EnumSet.of(Permission.VIEW_CHANNEL, Permission.VOICE_CONNECT, Permission.VOICE_SPEAK), NONE);
-                  List<Permission> staffPerms = new ArrayList<>(List.of(Permission.VIEW_CHANNEL, Permission.VOICE_CONNECT,
-                          Permission.VOICE_SPEAK, Permission.VOICE_MUTE_OTHERS));
-                  for (Role r : staff) a = a.addRolePermissionOverride(r.getIdLong(), staffPerms, NONE);
-                  return a.complete();
-              }
-          }
-          SPOOKYEOF8
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Tickets.java <<'SPOOKYEOF9'
-          package de.spookycraft.bot;
-
-          import net.dv8tion.jda.api.EmbedBuilder;
-          import net.dv8tion.jda.api.Permission;
-          import net.dv8tion.jda.api.entities.Guild;
-          import net.dv8tion.jda.api.entities.Message;
-          import net.dv8tion.jda.api.entities.Role;
-          import net.dv8tion.jda.api.entities.channel.concrete.Category;
-          import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-          import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
-          import net.dv8tion.jda.api.interactions.components.buttons.Button;
-          import net.dv8tion.jda.api.requests.restaction.ChannelAction;
-          import net.dv8tion.jda.api.utils.FileUpload;
-
-          import java.awt.Color;
-          import java.nio.charset.StandardCharsets;
-          import java.time.ZoneId;
-          import java.time.format.DateTimeFormatter;
-          import java.util.ArrayList;
-          import java.util.Collections;
-          import java.util.EnumSet;
-          import java.util.List;
-          import java.util.concurrent.TimeUnit;
-
-          /** Ticket-System mit mehreren Kategorien (Bewerbung + Support). */
-          public class Tickets {
-
-              /** application = true: nur Moderator/Admin sehen das Ticket. */
-              public record Type(String id, String label, String title, String intro, boolean application) {
-              }
-
-              public static final List<Type> APPLICATIONS = List.of(
-                      new Type("supporter", "Supporter", "Bewerbung: Supporter",
-                              "Bitte beantworte folgende Fragen:\n"
-                                      + "- Wie alt bist du?\n"
-                                      + "- Warum moechtest du Supporter werden?\n"
-                                      + "- Hast du schon Erfahrung im Support oder als Moderator?\n"
-                                      + "- Wie viel Zeit kannst du pro Woche investieren?", true),
-                      new Type("builder", "Builder", "Bewerbung: Builder",
-                              "Bitte beantworte folgende Fragen:\n"
-                                      + "- Wie alt bist du?\n"
-                                      + "- Schick uns Screenshots deiner besten Bauwerke.\n"
-                                      + "- Welche Baustile beherrschst du?\n"
-                                      + "- Nutzt du WorldEdit oder aehnliche Tools?", true),
-                      new Type("content", "Content", "Bewerbung: Content",
-                              "Bitte beantworte folgende Fragen:\n"
-                                      + "- Was fuer Inhalte erstellst du (Videos, Streams, Guides, ...)?\n"
-                                      + "- Schick uns Links zu deinen Arbeiten.\n"
-                                      + "- Wie oft veroeffentlichst du neue Inhalte?", true),
-                      new Type("creator", "Creator", "Bewerbung: Creator",
-                              "Bitte beantworte folgende Fragen:\n"
-                                      + "- Link zu deinem Kanal (YouTube, Twitch, TikTok, ...)\n"
-                                      + "- Wie viele Abonnenten/Follower hast du?\n"
-                                      + "- Warum moechtest du SpookyCraft vorstellen?", true));
-
-              public static final List<Type> SUPPORT = List.of(
-                      new Type("support", "Support", "Allgemeiner Support",
-                              "Beschreibe dein Anliegen so genau wie moeglich. Ein Teammitglied meldet sich bei dir.", false),
-                      new Type("bugreport", "Bug-Report", "Bug-Report",
-                              "Bitte schreibe uns:\n"
-                                      + "- Was ist passiert?\n"
-                                      + "- Wie kann man den Fehler nachstellen?\n"
-                                      + "- Screenshots oder Videos (falls vorhanden)", false),
-                      new Type("entbannung", "Entbannung", "Entbannungsantrag",
-                              "Bitte schreibe uns:\n"
-                                      + "- Dein Minecraft-Name\n"
-                                      + "- Grund deines Banns\n"
-                                      + "- Warum sollen wir dich entbannen?", false),
-                      new Type("plothighlight", "Plot Highlight", "Plot Highlight",
-                              "Bitte schreibe uns:\n"
-                                      + "- Deine Plot-ID und Welt\n"
-                                      + "- Screenshots deines Plots\n"
-                                      + "- Was macht deinen Plot besonders?", false),
-                      new Type("clan", "Clan Verifizierung", "Clan Verifizierung",
-                              "Bitte schreibe uns:\n"
-                                      + "- Name deines Clans\n"
-                                      + "- Minecraft-Namen aller Mitglieder\n"
-                                      + "- Wer ist der Clan-Leiter?", false));
-
-              public static Type find(String id) {
-                  for (Type t : APPLICATIONS) if (t.id().equals(id)) return t;
-                  for (Type t : SUPPORT) if (t.id().equals(id)) return t;
-                  return null;
-              }
-
-              // ---------------------------------------------------------------- Oeffnen
-
-              public static void open(ButtonInteractionEvent e, Config cfg, String typeId) {
-                  Guild g = e.getGuild();
-                  Type t = find(typeId);
-                  if (g == null || t == null) {
-                      e.reply("Unbekannte Ticket-Art.").setEphemeral(true).queue();
-                      return;
-                  }
-
-                  String marker = "ticket:" + e.getUser().getId() + ":" + t.id();
-                  for (TextChannel c : g.getTextChannels()) {
-                      if (marker.equals(c.getTopic())) {
-                          e.reply("Du hast dieses Ticket schon offen: " + c.getAsMention()).setEphemeral(true).queue();
-                          return;
-                      }
-                  }
-
-                  String clean = e.getUser().getName().toLowerCase().replaceAll("[^a-z0-9]", "");
-                  if (clean.isEmpty()) clean = "user";
-                  String name = t.id() + "-" + clean;
-
-                  Category cat = g.getCategoryById(cfg.get("ticket_category_id", "0"));
-
-                  EnumSet<Permission> allow = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND,
-                          Permission.MESSAGE_HISTORY, Permission.MESSAGE_ATTACH_FILES, Permission.MESSAGE_EMBED_LINKS);
-                  EnumSet<Permission> none = EnumSet.noneOf(Permission.class);
-
-                  ChannelAction<TextChannel> action = g.createTextChannel(name, cat)
-                          .setTopic(marker)
-                          .addRolePermissionOverride(g.getPublicRole().getIdLong(), none, EnumSet.of(Permission.VIEW_CHANNEL))
-                          .addMemberPermissionOverride(e.getUser().getIdLong(), allow, none);
-
-                  Role support = Util.role(g, cfg, "support_role_id");
-                  Role mod = Util.role(g, cfg, "mod_role_id");
-                  Role admin = Util.role(g, cfg, "admin_role_id");
-
-                  Role ping = null;
-                  List<Role> staff = new ArrayList<>();
-                  if (!t.application() && support != null) staff.add(support);
-                  if (mod != null) staff.add(mod);
-                  if (admin != null) staff.add(admin);
-                  for (Role r : staff) action = action.addRolePermissionOverride(r.getIdLong(), allow, none);
-                  if (!staff.isEmpty()) ping = staff.get(0);
-
-                  final Role pingRole = ping;
-                  action.queue(ch -> {
-                      EmbedBuilder eb = new EmbedBuilder()
-                              .setTitle(t.title())
-                              .setDescription(t.intro())
-                              .setColor(new Color(0x00E5E5))
-                              .setFooter("Ein Teammitglied kuemmert sich bald um dich.");
-                      String content = e.getUser().getAsMention() + (pingRole != null ? " " + pingRole.getAsMention() : "");
-                      ch.sendMessage(content)
-                              .setEmbeds(eb.build())
-                              .setActionRow(
-                                      Button.danger("tk_close", "Ticket schliessen"),
-                                      Button.secondary("tk_claim", "Uebernehmen"))
-                              .queue();
-                      e.reply("Dein Ticket wurde erstellt: " + ch.getAsMention()).setEphemeral(true).queue();
-                      Util.log(g, cfg, "Ticket (" + t.label() + ") erstellt von " + e.getUser().getName() + ": " + ch.getAsMention());
-                  }, err -> e.reply("Fehler beim Erstellen: " + err.getMessage()).setEphemeral(true).queue());
-              }
-
-              // ---------------------------------------------------------------- Uebernehmen
-
-              public static void claim(ButtonInteractionEvent e, Config cfg) {
-                  if (!isTicket(e)) {
-                      e.reply("Das ist kein Ticket-Kanal.").setEphemeral(true).queue();
-                      return;
-                  }
-                  if (!Util.isStaff(e.getMember(), cfg)) {
-                      e.reply("Nur das Team kann Tickets uebernehmen.").setEphemeral(true).queue();
-                      return;
-                  }
-                  e.reply(e.getUser().getAsMention() + " kuemmert sich jetzt um dieses Ticket.").queue();
-              }
-
-              // ---------------------------------------------------------------- Schliessen
-
-              public static void close(ButtonInteractionEvent e, Config cfg) {
-                  if (!isTicket(e) || !(e.getChannel() instanceof TextChannel ch)) {
-                      e.reply("Das ist kein Ticket-Kanal.").setEphemeral(true).queue();
-                      return;
-                  }
-                  String[] parts = ch.getTopic().split(":");
-                  String ownerId = parts.length > 1 ? parts[1] : "";
-                  boolean isOwner = e.getUser().getId().equals(ownerId);
-                  if (!isOwner && !Util.isStaff(e.getMember(), cfg)) {
-                      e.reply("Das darfst du nicht.").setEphemeral(true).queue();
-                      return;
-                  }
-
-                  Guild g = e.getGuild();
-                  e.reply("Ticket wird gespeichert und in 5 Sekunden geschlossen...").queue();
-
-                  ch.getIterableHistory().takeAsync(1000).thenAccept(list -> {
-                      List<Message> msgs = new ArrayList<>(list);
-                      Collections.reverse(msgs);
-                      DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
-                      StringBuilder sb = new StringBuilder();
-                      sb.append("Transkript von #").append(ch.getName()).append("\n\n");
-                      for (Message m : msgs) {
-                          sb.append("[").append(m.getTimeCreated().atZoneSameInstant(ZoneId.of("Europe/Berlin")).format(fmt))
-                                  .append("] ").append(m.getAuthor().getName()).append(": ")
-                                  .append(m.getContentDisplay());
-                          for (Message.Attachment a : m.getAttachments()) sb.append(" ").append(a.getUrl());
-                          sb.append("\n");
-                      }
-                      if (g != null) {
-                          TextChannel log = g.getTextChannelById(cfg.get("log_channel_id", "0"));
-                          if (log != null) {
-                              log.sendMessage("Ticket geschlossen: #" + ch.getName() + " (von " + e.getUser().getName() + ")")
-                                      .addFiles(FileUpload.fromData(sb.toString().getBytes(StandardCharsets.UTF_8),
-                                              ch.getName() + ".txt"))
-                                      .queue(v -> {
-                                      }, err -> {
-                                      });
-                          }
-                      }
-                      ch.delete().queueAfter(5, TimeUnit.SECONDS);
-                  });
-              }
-
-              private static boolean isTicket(ButtonInteractionEvent e) {
-                  return e.getChannel() instanceof TextChannel ch && ch.getTopic() != null && ch.getTopic().startsWith("ticket:");
-              }
-          }
-          SPOOKYEOF9
-          mkdir -p src/main/java/de/spookycraft/bot
-          cat > src/main/java/de/spookycraft/bot/Util.java <<'SPOOKYEOF10'
-          package de.spookycraft.bot;
-
-          import net.dv8tion.jda.api.Permission;
-          import net.dv8tion.jda.api.entities.Guild;
-          import net.dv8tion.jda.api.entities.Member;
-          import net.dv8tion.jda.api.entities.Role;
-          import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
-
-          public final class Util {
-
-              private Util() {
-              }
-
-              public static Role role(Guild g, Config cfg, String key) {
-                  return g.getRoleById(cfg.get(key, "0"));
-              }
-
-              /** Team-Mitglied = Supporter, Moderator oder Admin (oder Kanaele verwalten). */
-              public static boolean isStaff(Member m, Config cfg) {
-                  if (m == null) return false;
-                  if (m.hasPermission(Permission.MANAGE_CHANNEL)) return true;
-                  for (String key : new String[]{"support_role_id", "mod_role_id", "admin_role_id"}) {
-                      Role r = role(m.getGuild(), cfg, key);
-                      if (r != null && m.getRoles().contains(r)) return true;
-                  }
-                  return false;
-              }
-
-              public static void log(Guild g, Config cfg, String text) {
-                  TextChannel ch = g.getTextChannelById(cfg.get("log_channel_id", "0"));
-                  if (ch != null) ch.sendMessage(text).queue(v -> {
-                  }, err -> {
-                  });
-              }
-          }
-          SPOOKYEOF10
-
-      - name: Plugin bauen
-        run: |
-          cd bot
-          mvn -B package
-
-      - name: SpookyBot.jar hochladen
-        uses: actions/upload-artifact@v4
-        with:
-          name: SpookyBot
-          path: bot/target/SpookyBot.jar
+              public static void sendTicketPanel(TextChannel channel) {
+                  EmbedBuilder embed = new EmbedBuilder()
+                          .setTitle("📩 Ticketsupport")
