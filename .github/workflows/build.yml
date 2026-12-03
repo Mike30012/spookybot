@@ -112,6 +112,16 @@ jobs:
           api-version: '1.21'
           author: Mike
           description: Discord-Bot fuer SpookyCraft (Tickets, Setup, Moderation, Status)
+          commands:
+            discord-bot:
+              description: SpookyBot Befehle
+              usage: /discord-bot link
+              aliases: [discordbot]
+              permission: spookybot.admin
+          permissions:
+            spookybot.admin:
+              description: Darf /discord-bot benutzen
+              default: op
           SPOOKYEOF1
           mkdir -p src/main/java/de/spookycraft/bot
           cat > src/main/java/de/spookycraft/bot/BotListener.java <<'SPOOKYEOF2'
@@ -386,30 +396,112 @@ jobs:
           package de.spookycraft.bot;
 
           import net.dv8tion.jda.api.JDA;
+          import net.kyori.adventure.text.Component;
+          import net.kyori.adventure.text.event.ClickEvent;
+          import net.kyori.adventure.text.format.NamedTextColor;
+          import org.bukkit.command.Command;
+          import org.bukkit.command.CommandSender;
+          import org.bukkit.event.EventHandler;
+          import org.bukkit.event.Listener;
+          import org.bukkit.event.server.ServerLoadEvent;
           import org.bukkit.plugin.java.JavaPlugin;
 
+          import java.util.List;
+
           /** Paper-Plugin: startet den Discord-Bot direkt im Minecraft-Server. */
-          public class BotPlugin extends JavaPlugin {
+          public class BotPlugin extends JavaPlugin implements Listener {
 
               private volatile JDA jda;
+              private volatile Config config;
+              private volatile boolean serverLoaded;
+              private volatile boolean tokenMissing;
+              private volatile String startError;
+              private boolean linkShown;
 
               @Override
               public void onEnable() {
+                  getServer().getPluginManager().registerEvents(this, this);
                   getDataFolder().mkdirs();
-                  Config config = new Config(getDataFolder().toPath());
+                  config = new Config(getDataFolder().toPath());
                   if (!config.load()) {
-                      getLogger().warning("Bitte trage den Bot-Token in plugins/SpookyBot/config.properties ein "
-                              + "(token=...) und starte den Server neu.");
+                      tokenMissing = true;
                       return;
                   }
                   getServer().getScheduler().runTaskAsynchronously(this, () -> {
                       try {
                           jda = Main.start(config);
                           getLogger().info("Discord-Bot laeuft als " + jda.getSelfUser().getName());
-                      } catch (Exception e) {
-                          getLogger().severe("Bot konnte nicht starten: " + e.getMessage());
+                          showLink();
+                      } catch (Throwable e) {
+                          startError = e.getClass().getSimpleName() + ": " + e.getMessage();
+                          getLogger().severe("Bot konnte nicht starten: " + startError);
                       }
                   });
+              }
+
+              // ---------------------------------------------------------------- /discord-bot link
+
+              @Override
+              public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+                  if (args.length == 1 && args[0].equalsIgnoreCase("link")) {
+                      String link = currentLink();
+                      if (link != null) {
+                          sender.sendMessage(Component.text("SpookyBot Einladungslink (zum Oeffnen antippen):", NamedTextColor.GREEN));
+                          sender.sendMessage(Component.text(link, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(link)));
+                      } else if (tokenMissing) {
+                          sender.sendMessage(Component.text("Der Bot hat noch keinen Token. Trage ihn in "
+                                  + "plugins/SpookyBot/config.properties bei token= ein und starte den Server neu.", NamedTextColor.RED));
+                      } else if (startError != null) {
+                          sender.sendMessage(Component.text("Der Bot konnte nicht starten: " + startError, NamedTextColor.RED));
+                      } else {
+                          sender.sendMessage(Component.text("Der Bot startet noch. Versuche es in ein paar Sekunden nochmal.",
+                                  NamedTextColor.YELLOW));
+                      }
+                      return true;
+                  }
+                  sender.sendMessage(Component.text("Benutzung: /" + label + " link", NamedTextColor.YELLOW));
+                  return true;
+              }
+
+              @Override
+              public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+                  return args.length == 1 ? List.of("link") : List.of();
+              }
+
+              /** Link aus dem laufenden Bot, sonst aus client_id in der config.properties. */
+              private String currentLink() {
+                  JDA j = jda;
+                  if (j != null) return Main.inviteLink(j);
+                  Config c = config;
+                  if (c != null && !c.get("client_id").isEmpty()) return Main.inviteLink(c.get("client_id"));
+                  return null;
+              }
+
+              // ---------------------------------------------------------------- Link nach dem Start
+
+              /** Kommt, wenn der Server fertig gestartet ist. Kurz warten, damit die Meldung ganz unten steht. */
+              @EventHandler
+              public void onServerLoad(ServerLoadEvent e) {
+                  getServer().getScheduler().runTaskLater(this, () -> {
+                      serverLoaded = true;
+                      showLink();
+                  }, 60L);
+              }
+
+              private synchronized void showLink() {
+                  if (!serverLoaded || linkShown) return;
+                  if (tokenMissing) {
+                      linkShown = true;
+                      getLogger().warning("SpookyBot: Bitte trage den Bot-Token in plugins/SpookyBot/config.properties ein "
+                              + "(token=...) und starte den Server neu.");
+                      return;
+                  }
+                  if (jda == null) return; // wird gezeigt, sobald der Bot bereit ist
+                  linkShown = true;
+                  getLogger().info("=================================================");
+                  getLogger().info("SpookyBot Einladungslink (oder /discord-bot link):");
+                  getLogger().info(Main.inviteLink(jda));
+                  getLogger().info("=================================================");
               }
 
               @Override
@@ -446,6 +538,8 @@ jobs:
                           String template = String.join("\n",
                                   "# SpookyBot Einstellungen",
                                   "token=",
+                                  "# Application-ID aus dem Developer Portal (General Information), fuer /discord-bot link",
+                                  "client_id=",
                                   "mc_ip=play.example.net",
                                   "server_name=SpookyCraft",
                                   "# IDs (Rechtsklick auf Kanal/Rolle -> ID kopieren, Entwicklermodus in Discord an)",
@@ -518,7 +612,18 @@ jobs:
                       System.out.println("Bitte trage deinen Bot-Token in config.properties ein (token=...) und starte neu.");
                       return;
                   }
-                  start(config);
+                  JDA jda = start(config);
+                  System.out.println("SpookyBot laeuft als " + jda.getSelfUser().getName());
+                  System.out.println("Einladungslink: " + inviteLink(jda));
+              }
+
+              public static String inviteLink(JDA jda) {
+                  return inviteLink(jda.getSelfUser().getId());
+              }
+
+              public static String inviteLink(String clientId) {
+                  return "https://discord.com/oauth2/authorize?client_id=" + clientId
+                          + "&permissions=8&scope=bot%20applications.commands";
               }
 
               public static void stop(JDA jda) {
@@ -575,9 +680,6 @@ jobs:
                       jda.getPresence().setActivity(Activity.watching(text));
                   }), 0, 60, TimeUnit.SECONDS);
 
-                  System.out.println("SpookyBot laeuft als " + jda.getSelfUser().getName());
-                  System.out.println("Einladungslink: https://discord.com/oauth2/authorize?client_id="
-                          + jda.getSelfUser().getId() + "&permissions=8&scope=bot%20applications.commands");
                   return jda;
               }
           }
